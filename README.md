@@ -48,8 +48,8 @@ docker compose --env-file deploy.env up -d --build
 ```
 
 После запуска:
-- сайт: `http://<server_ip>/`
-- Swagger: `http://<server_ip>/docs`
+- сайт: `http://<server_ip>:<WEB_PORT>/`
+- Swagger: `http://<server_ip>:<WEB_PORT>/docs`
 
 ## Примечания
 

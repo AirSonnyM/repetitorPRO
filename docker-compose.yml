@@ -32,7 +32,7 @@ services:
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       CORS_ORIGINS: '["http://localhost","http://127.0.0.1"]'
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
 
   web:
     build:
@@ -44,7 +44,7 @@ services:
     depends_on:
       - api
     ports:
-      - "80:80"
+      - "${WEB_PORT:-80}:80"
 
 volumes:
   postgres_data:
