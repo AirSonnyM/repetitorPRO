@@ -13,3 +13,4 @@ backend/tutorpro.db
 
 .env
 deploy.env
+*.tar.gz
