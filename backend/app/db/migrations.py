@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.models.entities import (
     Base,
     Lesson,
+    LessonStatus,
     ParentProfile,
     StudentProfile,
     StudentSubjectLink,
@@ -39,6 +42,8 @@ def migrate_legacy_schema(db: Session, recreate_demo_data: bool = False):
     _ensure_profile_columns(db)
     _migrate_subject_ownership(db)
     _repair_missing_role_profiles(db)
+    _backfill_tutor_prices(db)
+    _backfill_past_lesson_statuses(db)
     _backfill_student_links(db)
     return False
 
@@ -76,6 +81,43 @@ def _repair_missing_role_profiles(db: Session):
             changed = True
     if changed:
         db.commit()
+
+
+def _backfill_tutor_prices(db: Session):
+    tutors = db.query(TutorProfile).all()
+    changed = False
+    for tutor in tutors:
+        if tutor.lesson_price and float(tutor.lesson_price) > 0:
+            continue
+
+        subject_names = {subject.name.lower() for subject in tutor.subjects}
+        if any("математ" in name or "информат" in name for name in subject_names):
+            tutor.lesson_price = 2200
+        elif any("англий" in name for name in subject_names):
+            tutor.lesson_price = 1800
+        elif any("русск" in name or "литерат" in name for name in subject_names):
+            tutor.lesson_price = 1500
+        else:
+            tutor.lesson_price = 1700
+        changed = True
+
+    if changed:
+        db.commit()
+
+
+def _backfill_past_lesson_statuses(db: Session):
+    now = datetime.utcnow()
+    lessons = (
+        db.query(Lesson)
+        .filter(Lesson.starts_at < now, Lesson.status.in_([LessonStatus.scheduled, LessonStatus.moved]))
+        .all()
+    )
+    if not lessons:
+        return
+
+    for lesson in lessons:
+        lesson.status = LessonStatus.completed
+    db.commit()
 
 
 def _backfill_student_links(db: Session):

@@ -676,11 +676,11 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (currentConfig) {
-      setFormState({ ...currentConfig.defaultValues })
-      setEditingId(null)
-    }
-  }, [currentConfig])
+    if (!currentResourceKey) return
+    const config = resourceConfigs[currentResourceKey]
+    setFormState({ ...config.defaultValues })
+    setEditingId(null)
+  }, [currentResourceKey])
 
   useEffect(() => {
     if (section !== 'payments' || paymentsView !== 'add') return
@@ -1013,6 +1013,51 @@ function App() {
   const closeDetails = () => setDetailsRow(null)
   const openDelete = (row: RowRecord) => setDeleteRow(row)
   const closeDelete = () => setDeleteRow(null)
+
+  const handleFormFieldChange = (key: string, value: unknown) => {
+    setFormState((previous) => {
+      const next = { ...previous, [key]: value }
+
+      if (currentConfig?.key === 'payments') {
+        if (key === 'tutor_id') {
+          next.subject_id = ''
+          next.topic_id = ''
+          next.lesson_date = ''
+          next.lesson_id = ''
+          next.amount = 0
+          next.paid_at = ''
+        }
+        if (key === 'subject_id') {
+          next.topic_id = ''
+          next.lesson_date = ''
+          next.lesson_id = ''
+          next.amount = 0
+          next.paid_at = ''
+        }
+        if (key === 'topic_id') {
+          next.lesson_date = ''
+          next.lesson_id = ''
+          next.amount = 0
+          next.paid_at = ''
+        }
+        if (key === 'lesson_date') {
+          next.lesson_id = ''
+          next.amount = 0
+          next.paid_at = ''
+        }
+      }
+
+      if (currentConfig?.key === 'topics' && key === 'tutor_id') {
+        next.subject_id = ''
+      }
+
+      if (currentConfig?.key === 'lessons' && key === 'tutor_id') {
+        next.topic_id = ''
+      }
+
+      return next
+    })
+  }
 
   const resetFiltersAndSearch = () => {
     setSearch('')
@@ -1478,7 +1523,7 @@ function App() {
                   key={field.key}
                   field={field}
                   value={formState[field.key]}
-                  onChange={(value) => setFormState((previous) => ({ ...previous, [field.key]: value }))}
+                  onChange={(value) => handleFormFieldChange(field.key, value)}
                 />
               ))}
             </div>
@@ -1928,7 +1973,7 @@ function TutorReportsView({
           <div className="analytics-kpis">
             <KpiCard title="Учеников" value={String(students.length)} hint="Уникальные ученики" />
             <KpiCard title="Проведено занятий" value={String(selectedTutorLessons.filter((lesson) => lesson.status === 'completed').length)} hint={`Всего записей: ${selectedTutorLessons.length}`} />
-            <KpiCard title="Доход преподавателя" value={formatMoney(selectedTutorPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + Number(payment.tutor_payout ?? 0), 0))} hint="По оплаченных занятиям" />
+            <KpiCard title="Получено оплат" value={formatMoney(selectedTutorPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + Number(payment.tutor_payout ?? 0), 0))} hint="Включая предоплаты за будущие занятия" />
             <KpiCard title="Средняя оценка учеников" value={formatNumber(averageScore)} hint={`Оценок: ${selectedTutorSubmissions.length}`} />
           </div>
 
