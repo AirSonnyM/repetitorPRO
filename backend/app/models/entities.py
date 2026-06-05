@@ -3,7 +3,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -68,10 +68,16 @@ class TutorProfile(Base):
     experience_years: Mapped[int | None] = mapped_column(Integer)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     bio: Mapped[str | None] = mapped_column(Text)
+    work_experience: Mapped[str | None] = mapped_column(Text)
+    lesson_price: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    lesson_format_preference: Mapped[LessonFormat | None] = mapped_column(Enum(LessonFormat))
+    comment: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(back_populates="tutor_profile")
+    subjects: Mapped[list["Subject"]] = relationship(back_populates="tutor")
     topics: Mapped[list["Topic"]] = relationship(back_populates="tutor")
     lessons: Mapped[list["Lesson"]] = relationship(back_populates="tutor")
+    student_links: Mapped[list["StudentTutorLink"]] = relationship(back_populates="tutor", cascade="all, delete-orphan")
 
 
 class StudentProfile(Base):
@@ -80,9 +86,12 @@ class StudentProfile(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     grade: Mapped[str | None] = mapped_column(String(20))
     goals: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(back_populates="student_profile")
     parent_links: Mapped[list["ParentStudentLink"]] = relationship(back_populates="student", cascade="all, delete-orphan")
+    subject_links: Mapped[list["StudentSubjectLink"]] = relationship(back_populates="student", cascade="all, delete-orphan")
+    tutor_links: Mapped[list["StudentTutorLink"]] = relationship(back_populates="student", cascade="all, delete-orphan")
     lessons: Mapped[list["Lesson"]] = relationship(back_populates="student")
 
 
@@ -91,6 +100,7 @@ class ParentProfile(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     relationship_label: Mapped[str | None] = mapped_column(String(60))
+    comment: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(back_populates="parent_profile")
     student_links: Mapped[list["ParentStudentLink"]] = relationship(back_populates="parent", cascade="all, delete-orphan")
@@ -108,13 +118,39 @@ class ParentStudentLink(Base):
     student: Mapped[StudentProfile] = relationship(back_populates="parent_links")
 
 
-class Subject(Base):
-    __tablename__ = "subjects"
+class StudentSubjectLink(Base):
+    __tablename__ = "student_subject_links"
+    __table_args__ = (UniqueConstraint("student_user_id", "subject_id", name="uq_student_subject"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    category: Mapped[str | None] = mapped_column(String(120))
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("student_profiles.user_id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
 
+    student: Mapped[StudentProfile] = relationship(back_populates="subject_links")
+    subject: Mapped["Subject"] = relationship()
+
+
+class StudentTutorLink(Base):
+    __tablename__ = "student_tutor_links"
+    __table_args__ = (UniqueConstraint("student_user_id", "tutor_user_id", name="uq_student_tutor"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("student_profiles.user_id", ondelete="CASCADE"), index=True)
+    tutor_user_id: Mapped[int] = mapped_column(ForeignKey("tutor_profiles.user_id", ondelete="CASCADE"), index=True)
+
+    student: Mapped[StudentProfile] = relationship(back_populates="tutor_links")
+    tutor: Mapped["TutorProfile"] = relationship(back_populates="student_links")
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    __table_args__ = (UniqueConstraint("name", "tutor_id", name="uq_subject_name_tutor"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    tutor_id: Mapped[int] = mapped_column(ForeignKey("tutor_profiles.user_id"), nullable=False, index=True)
+
+    tutor: Mapped[TutorProfile] = relationship(back_populates="subjects")
     topics: Mapped[list["Topic"]] = relationship(back_populates="subject")
 
 

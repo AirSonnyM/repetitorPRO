@@ -12,9 +12,13 @@ from app.models.entities import (
     Lesson,
     LessonFormat,
     LessonStatus,
+    ParentProfile,
+    ParentStudentLink,
     Payment,
     PaymentStatus,
     StudentProfile,
+    StudentSubjectLink,
+    StudentTutorLink,
     Subject,
     Submission,
     Topic,
@@ -25,6 +29,20 @@ from app.models.entities import (
 
 
 faker = Faker("ru_RU")
+
+TUTOR_SUBJECT_TRACKS = [
+    ["Математика", "Информатика", "Физика"],
+    ["Русский язык", "Литература"],
+    ["Английский язык"],
+]
+
+ASSIGNMENT_TITLES = [
+    "Домашняя работа",
+    "Устный зачёт",
+    "Мини-экзамен",
+    "Интерактив",
+    "Тест",
+]
 
 
 def seed_database(db: Session):
@@ -53,6 +71,10 @@ def seed_database(db: Session):
             experience_years=randint(2, 18),
             is_verified=choice([True, True, True, False]),
             bio=faker.text(max_nb_chars=180),
+            work_experience=choice(["Школа", "Частная практика", "Онлайн-школа", "Подготовка к экзаменам"]),
+            lesson_price=choice([1200, 1500, 1800, 2200, 2500]),
+            lesson_format_preference=choice([LessonFormat.online, LessonFormat.offline]),
+            comment=faker.sentence(nb_words=8),
         )
         tutors.append(user)
         db.add(user)
@@ -66,7 +88,11 @@ def seed_database(db: Session):
             is_active=True,
         )
         student.tutor_profile = None
-        student.student_profile = StudentProfile(grade=choice(["6", "7", "8", "9", "10", "11"]), goals=faker.sentence(nb_words=6))
+        student.student_profile = StudentProfile(
+            grade=choice(["6", "7", "8", "9", "10", "11"]),
+            goals=faker.sentence(nb_words=6),
+            comment=faker.sentence(nb_words=8),
+        )
         students.append(student)
         db.add(student)
 
@@ -78,28 +104,40 @@ def seed_database(db: Session):
             role=UserRole.parent,
             is_active=True,
         )
+        parent.parent_profile = ParentProfile(
+            relationship_label=choice(["Мать", "Отец", "Опекун"]),
+            comment=faker.sentence(nb_words=7),
+        )
         parents.append(parent)
         db.add(parent)
 
     db.flush()
 
-    subjects = []
-    for name, category in [
-        ("Математика", "ЕГЭ и ОГЭ"),
-        ("Информатика", "Программирование"),
-        ("Английский язык", "Школьная программа"),
-        ("Физика", "ЕГЭ"),
-        ("Русский язык", "Подготовка к экзаменам"),
-    ]:
-        subj = Subject(name=name, category=category)
-        subjects.append(subj)
-        db.add(subj)
-    db.flush()
+    parent_cycle = parents.copy()
+    for student in students:
+        assigned_parent = choice(parent_cycle)
+        db.add(
+            ParentStudentLink(
+                parent_user_id=assigned_parent.id,
+                student_user_id=student.id,
+                relationship_label=assigned_parent.parent_profile.relationship_label if assigned_parent.parent_profile else None,
+            )
+        )
 
     topics = []
-    for idx, tutor in enumerate(tutors):
-        for seq in range(2):
-            subj = subjects[(idx + seq) % len(subjects)]
+    subjects_by_tutor_id: dict[int, list[Subject]] = {}
+    for tutor in tutors:
+        track = choice(TUTOR_SUBJECT_TRACKS)
+        subject_names = track[: choice([1, 2])]
+        subjects = []
+        for subject_name in subject_names:
+            subj = Subject(name=subject_name, tutor_id=tutor.id)
+            subjects.append(subj)
+            db.add(subj)
+        db.flush()
+        subjects_by_tutor_id[tutor.id] = subjects
+
+        for seq, subj in enumerate(subjects):
             topic = Topic(
                 tutor_id=tutor.id,
                 subject_id=subj.id,
@@ -112,6 +150,13 @@ def seed_database(db: Session):
             topics.append(topic)
             db.add(topic)
     db.flush()
+
+    for student in students:
+        linked_tutor = choice(tutors)
+        db.add(StudentTutorLink(student_user_id=student.id, tutor_user_id=linked_tutor.id))
+        tutor_subjects = subjects_by_tutor_id.get(linked_tutor.id, [])
+        for subject in tutor_subjects[: choice([1, len(tutor_subjects)])]:
+            db.add(StudentSubjectLink(student_user_id=student.id, subject_id=subject.id))
 
     lessons = []
     now = datetime.utcnow()
@@ -138,7 +183,7 @@ def seed_database(db: Session):
     for lesson in lessons[:20]:
         assignment = Assignment(
             lesson_id=lesson.id,
-            title=choice(["Домашняя работа", "Практический блок", "Подборка задач", "Письменное задание"]),
+            title=choice(ASSIGNMENT_TITLES),
             description=faker.text(max_nb_chars=220),
             max_score=choice([5, 10, 20, 100]),
             due_at=lesson.starts_at + timedelta(days=choice([2, 3, 5, 7])),

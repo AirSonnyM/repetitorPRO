@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.entities import AssignmentStatus, LessonFormat, LessonStatus, PaymentStatus, UserRole
 
@@ -13,7 +13,7 @@ class ORMModel(BaseModel):
 
 class UserBase(BaseModel):
     full_name: str = Field(min_length=3, max_length=160)
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=160)
     phone: str | None = None
     role: UserRole
     is_active: bool = True
@@ -21,9 +21,18 @@ class UserBase(BaseModel):
     experience_years: int | None = None
     is_verified: bool = False
     bio: str | None = None
+    work_experience: str | None = None
+    lesson_price: float | None = None
+    lesson_format_preference: LessonFormat | None = None
     grade: str | None = None
     goals: str | None = None
     relationship_label: str | None = None
+    comment: str | None = None
+    subject_ids: list[int] = Field(default_factory=list)
+    subject_names: list[str] = Field(default_factory=list)
+    tutor_ids: list[int] = Field(default_factory=list)
+    parent_ids: list[int] = Field(default_factory=list)
+    child_ids: list[int] = Field(default_factory=list)
 
 
 class UserCreate(UserBase):
@@ -32,7 +41,7 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
     full_name: str | None = None
-    email: EmailStr | None = None
+    email: str | None = None
     phone: str | None = None
     role: UserRole | None = None
     is_active: bool | None = None
@@ -40,9 +49,18 @@ class UserUpdate(BaseModel):
     experience_years: int | None = None
     is_verified: bool | None = None
     bio: str | None = None
+    work_experience: str | None = None
+    lesson_price: float | None = None
+    lesson_format_preference: LessonFormat | None = None
     grade: str | None = None
     goals: str | None = None
     relationship_label: str | None = None
+    comment: str | None = None
+    subject_ids: list[int] | None = None
+    subject_names: list[str] | None = None
+    tutor_ids: list[int] | None = None
+    parent_ids: list[int] | None = None
+    child_ids: list[int] | None = None
 
 
 class UserRead(ORMModel):
@@ -57,25 +75,38 @@ class UserRead(ORMModel):
     experience_years: int | None = None
     is_verified: bool | None = None
     bio: str | None = None
+    work_experience: str | None = None
+    lesson_price: float | None = None
+    lesson_format_preference: LessonFormat | None = None
     grade: str | None = None
     goals: str | None = None
     relationship_label: str | None = None
+    comment: str | None = None
+    subject_ids: list[int] = Field(default_factory=list)
+    subject_names: list[str] = Field(default_factory=list)
+    tutor_ids: list[int] = Field(default_factory=list)
+    tutor_names: list[str] = Field(default_factory=list)
+    parent_ids: list[int] = Field(default_factory=list)
+    parent_names: list[str] = Field(default_factory=list)
+    child_ids: list[int] = Field(default_factory=list)
+    child_names: list[str] = Field(default_factory=list)
 
 
 class SubjectCreate(BaseModel):
     name: str
-    category: str | None = None
+    tutor_id: int
 
 
 class SubjectUpdate(BaseModel):
     name: str | None = None
-    category: str | None = None
+    tutor_id: int | None = None
 
 
 class SubjectRead(ORMModel):
     id: int
     name: str
-    category: str | None = None
+    tutor_id: int
+    tutor_name: str | None = None
 
 
 class TopicCreate(BaseModel):
@@ -256,3 +287,31 @@ class DashboardStats(ORMModel):
     payments_pending: int
     revenue_total: float
     payout_total: float
+
+
+class AnalyticsSeriesPoint(ORMModel):
+    date: str
+    payments_amount: float
+    platform_fee: float
+    tutor_payout: float
+    paid_payments: int
+    new_users: int
+
+
+class AnalyticsOverview(ORMModel):
+    period_start: datetime | None
+    period_end: datetime | None
+    total_payments_amount: float
+    total_platform_fee: float
+    total_tutor_payout: float
+    paid_payments_count: int
+    pending_payments_count: int
+    failed_payments_count: int
+    refunded_payments_count: int
+    average_paid_check: float
+    new_users_total: int
+    new_tutors_total: int
+    new_students_total: int
+    lessons_total: int
+    completed_lessons_total: int
+    series: list[AnalyticsSeriesPoint]

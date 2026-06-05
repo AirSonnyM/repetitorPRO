@@ -1,4 +1,5 @@
 import type {
+  AnalyticsOverview,
   AssignmentRecord,
   DashboardStats,
   LessonRecord,
@@ -39,6 +40,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   dashboard: () => request<DashboardStats>('/dashboard'),
+  analyticsOverview: (params: string) => request<AnalyticsOverview>(`/analytics/overview${params}`),
   users: (params: string) => request<PaginatedResponse<UserRecord>>(`/users${params}`),
   subjects: (params: string) => request<PaginatedResponse<SubjectRecord>>(`/subjects${params}`),
   topics: (params: string) => request<PaginatedResponse<TopicRecord>>(`/topics${params}`),

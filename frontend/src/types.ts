@@ -21,15 +21,28 @@ export interface UserRecord {
   experience_years?: number | null
   is_verified?: boolean | null
   bio?: string | null
+  work_experience?: string | null
+  lesson_price?: number | null
+  lesson_format_preference?: LessonFormat | null
   grade?: string | null
   goals?: string | null
   relationship_label?: string | null
+  comment?: string | null
+  subject_ids: number[]
+  subject_names: string[]
+  tutor_ids: number[]
+  tutor_names: string[]
+  parent_ids: number[]
+  parent_names: string[]
+  child_ids: number[]
+  child_names: string[]
 }
 
 export interface SubjectRecord {
   id: number
   name: string
-  category?: string | null
+  tutor_id: number
+  tutor_name?: string | null
 }
 
 export interface TopicRecord {
@@ -111,4 +124,32 @@ export interface DashboardStats {
   payments_pending: number
   revenue_total: number
   payout_total: number
+}
+
+export interface AnalyticsSeriesPoint {
+  date: string
+  payments_amount: number
+  platform_fee: number
+  tutor_payout: number
+  paid_payments: number
+  new_users: number
+}
+
+export interface AnalyticsOverview {
+  period_start?: string | null
+  period_end?: string | null
+  total_payments_amount: number
+  total_platform_fee: number
+  total_tutor_payout: number
+  paid_payments_count: number
+  pending_payments_count: number
+  failed_payments_count: number
+  refunded_payments_count: number
+  average_paid_check: number
+  new_users_total: number
+  new_tutors_total: number
+  new_students_total: number
+  lessons_total: number
+  completed_lessons_total: number
+  series: AnalyticsSeriesPoint[]
 }

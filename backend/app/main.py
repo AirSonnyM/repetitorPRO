@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes import router
 from app.core.config import settings
+from app.db.migrations import migrate_legacy_schema
 from app.db.seed import seed_database
 from app.db.session import SessionLocal, engine
 from app.models.entities import Base
@@ -24,6 +25,8 @@ OPENAPI_TAGS = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        migrate_legacy_schema(db, recreate_demo_data=settings.seed_demo_data)
     if settings.seed_demo_data:
         with SessionLocal() as db:
             seed_database(db)

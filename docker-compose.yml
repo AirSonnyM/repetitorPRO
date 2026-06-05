@@ -24,7 +24,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      APP_NAME: TutorPro Admin API
+      APP_NAME: РепетиторПро Admin API
       APP_ENV: production
       APP_HOST: 0.0.0.0
       APP_PORT: 8000

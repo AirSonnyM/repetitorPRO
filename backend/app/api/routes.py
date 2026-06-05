@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import Assignment, Lesson, Payment, Submission, Subject, Topic, User, UserRole
 from app.schemas.domain import (
+    AnalyticsOverview,
     AssignmentCreate,
     AssignmentRead,
     AssignmentUpdate,
@@ -52,6 +53,15 @@ def get_dashboard(db: Session = Depends(get_db)):
     return crud.dashboard_stats(db)
 
 
+@router.get("/analytics/overview", response_model=AnalyticsOverview, tags=["System"])
+def get_analytics_overview(
+    period_start: datetime | None = None,
+    period_end: datetime | None = None,
+    db: Session = Depends(get_db),
+):
+    return crud.analytics_overview(db, period_start, period_end)
+
+
 @router.get("/users", response_model=PaginatedResponse[UserRead], tags=["Users"])
 def get_users(
     page: int = Query(1, ge=1),
@@ -91,17 +101,23 @@ def get_subjects(
     search: str | None = None,
     db: Session = Depends(get_db),
 ):
-    return crud.list_simple(db, Subject, SubjectRead, page, page_size, Subject.name, search)
+    return crud.list_subjects(db, page, page_size, search)
 
 
 @router.post("/subjects", response_model=SubjectRead, tags=["Content"])
 def post_subject(payload: SubjectCreate, db: Session = Depends(get_db)):
-    return crud.create_subject(db, payload)
+    try:
+        return crud.create_subject(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/subjects/{entity_id}", response_model=SubjectRead, tags=["Content"])
 def put_subject(entity_id: int, payload: SubjectUpdate, db: Session = Depends(get_db)):
-    updated = crud.update_subject(db, entity_id, payload)
+    try:
+        updated = crud.update_subject(db, entity_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Subject not found")
     return updated
@@ -126,28 +142,22 @@ def get_topics(
 
 @router.post("/topics", response_model=TopicRead, tags=["Content"])
 def post_topic(payload: TopicCreate, db: Session = Depends(get_db)):
-    entity = crud.create_topic(db, payload)
-    return crud.list_topics(db, 1, 1, None)["items"][0] if entity else None
+    try:
+        entity = crud.create_topic(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return crud.get_topic_read(db, entity.id)
 
 
 @router.put("/topics/{entity_id}", response_model=TopicRead, tags=["Content"])
 def put_topic(entity_id: int, payload: TopicUpdate, db: Session = Depends(get_db)):
-    updated = crud.update_topic(db, entity_id, payload)
+    try:
+        updated = crud.update_topic(db, entity_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Topic not found")
-    row = crud.list_topics(db, 1, 1, updated.title)
-    return next((item for item in row["items"] if item.id == entity_id), TopicRead(
-        id=updated.id,
-        tutor_id=updated.tutor_id,
-        subject_id=updated.subject_id,
-        title=updated.title,
-        order_number=updated.order_number,
-        description=updated.description,
-        materials_count=updated.materials_count,
-        homework_bank_count=updated.homework_bank_count,
-        tutor_name=None,
-        subject_name=None,
-    ))
+    return crud.get_topic_read(db, entity_id)
 
 
 @router.delete("/topics/{entity_id}", response_model=MessageResponse, tags=["Content"])
@@ -170,17 +180,22 @@ def get_lessons(
 
 @router.post("/lessons", response_model=LessonRead, tags=["Lessons"])
 def post_lesson(payload: LessonCreate, db: Session = Depends(get_db)):
-    entity = crud.create_lesson(db, payload)
-    return crud.list_lessons(db, 1, 1, None)["items"][0] if entity else None
+    try:
+        entity = crud.create_lesson(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return crud.get_lesson_read(db, entity.id)
 
 
 @router.put("/lessons/{entity_id}", response_model=LessonRead, tags=["Lessons"])
 def put_lesson(entity_id: int, payload: LessonUpdate, db: Session = Depends(get_db)):
-    updated = crud.update_lesson(db, entity_id, payload)
+    try:
+        updated = crud.update_lesson(db, entity_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Lesson not found")
-    row = crud.list_lessons(db, 1, 100, None)
-    return next(item for item in row["items"] if item.id == entity_id)
+    return crud.get_lesson_read(db, entity_id)
 
 
 @router.delete("/lessons/{entity_id}", response_model=MessageResponse, tags=["Lessons"])
@@ -204,8 +219,7 @@ def get_assignments(
 @router.post("/assignments", response_model=AssignmentRead, tags=["Assignments"])
 def post_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
     entity = crud.create_assignment(db, payload)
-    row = crud.list_assignments(db, 1, 100, None)
-    return next(item for item in row["items"] if item.id == entity.id)
+    return crud.get_assignment_read(db, entity.id)
 
 
 @router.put("/assignments/{entity_id}", response_model=AssignmentRead, tags=["Assignments"])
@@ -213,8 +227,7 @@ def put_assignment(entity_id: int, payload: AssignmentUpdate, db: Session = Depe
     updated = crud.update_assignment(db, entity_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Assignment not found")
-    row = crud.list_assignments(db, 1, 100, None)
-    return next(item for item in row["items"] if item.id == entity_id)
+    return crud.get_assignment_read(db, entity_id)
 
 
 @router.delete("/assignments/{entity_id}", response_model=MessageResponse, tags=["Assignments"])
@@ -236,8 +249,7 @@ def get_submissions(
 @router.post("/submissions", response_model=SubmissionRead, tags=["Submissions"])
 def post_submission(payload: SubmissionCreate, db: Session = Depends(get_db)):
     entity = crud.create_submission(db, payload)
-    row = crud.list_submissions(db, 1, 100)
-    return next(item for item in row["items"] if item.id == entity.id)
+    return crud.get_submission_read(db, entity.id)
 
 
 @router.put("/submissions/{entity_id}", response_model=SubmissionRead, tags=["Submissions"])
@@ -245,8 +257,7 @@ def put_submission(entity_id: int, payload: SubmissionUpdate, db: Session = Depe
     updated = crud.update_submission(db, entity_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Submission not found")
-    row = crud.list_submissions(db, 1, 100)
-    return next(item for item in row["items"] if item.id == entity_id)
+    return crud.get_submission_read(db, entity_id)
 
 
 @router.delete("/submissions/{entity_id}", response_model=MessageResponse, tags=["Submissions"])
@@ -269,8 +280,7 @@ def get_payments(
 @router.post("/payments", response_model=PaymentRead, tags=["Payments"])
 def post_payment(payload: PaymentCreate, db: Session = Depends(get_db)):
     entity = crud.create_payment(db, payload)
-    row = crud.list_payments(db, 1, 100, None)
-    return next(item for item in row["items"] if item.id == entity.id)
+    return crud.get_payment_read(db, entity.id)
 
 
 @router.put("/payments/{entity_id}", response_model=PaymentRead, tags=["Payments"])
@@ -278,8 +288,7 @@ def put_payment(entity_id: int, payload: PaymentUpdate, db: Session = Depends(ge
     updated = crud.update_payment(db, entity_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Payment not found")
-    row = crud.list_payments(db, 1, 100, None)
-    return next(item for item in row["items"] if item.id == entity_id)
+    return crud.get_payment_read(db, entity_id)
 
 
 @router.delete("/payments/{entity_id}", response_model=MessageResponse, tags=["Payments"])
