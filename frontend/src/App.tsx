@@ -1285,7 +1285,6 @@ function App() {
           <SubjectsReportsView rows={subjectAnalytics} selectedSubject={selectedSubjectReport} onSubjectChange={setSelectedSubjectReport} />
         ) : section === 'lessons' && lessonsView === 'reports' ? (
           <LessonsReportsView
-            lessons={lessons}
             lessonsInPeriod={lessonsInReportPeriod}
             periodStart={lessonsReportStart}
             periodEnd={lessonsReportEnd}
@@ -1421,14 +1420,21 @@ function App() {
             {section === 'users' && userView === 'students' ? (
               <StudentReportsView
                 students={students}
+                subjects={subjectAnalytics.map((item) => item.subject_name)}
                 payments={payments}
                 unpaidLessons={unpaidLessons}
                 selectedStudent={selectedStudent}
                 selectedStudentId={selectedStudentReportId}
                 onStudentChange={setSelectedStudentReportId}
+                selectedSubject={selectedSubjectReport}
+                onSubjectChange={setSelectedSubjectReport}
                 selectedStudentLessons={selectedStudentLessons}
                 selectedStudentPayments={selectedStudentPayments}
                 selectedStudentSubmissions={selectedStudentSubmissions}
+                assignmentLookup={assignmentLookup}
+                lessonLookup={lessonLookup}
+                topicLookup={topicLookup}
+                subjectLookup={subjectLookup}
               />
             ) : null}
 
@@ -1768,32 +1774,76 @@ function DashboardView({
 
 function StudentReportsView({
   students,
+  subjects,
   payments,
   unpaidLessons,
   selectedStudent,
   selectedStudentId,
   onStudentChange,
+  selectedSubject,
+  onSubjectChange,
   selectedStudentLessons,
   selectedStudentPayments,
   selectedStudentSubmissions,
+  assignmentLookup,
+  lessonLookup,
+  topicLookup,
+  subjectLookup,
 }: {
   students: UserRecord[]
+  subjects: string[]
   payments: PaymentRecord[]
   unpaidLessons: LessonRecord[]
   selectedStudent: UserRecord | null
   selectedStudentId: string
   onStudentChange: (value: string) => void
+  selectedSubject: string
+  onSubjectChange: (value: string) => void
   selectedStudentLessons: LessonRecord[]
   selectedStudentPayments: PaymentRecord[]
   selectedStudentSubmissions: SubmissionRecord[]
+  assignmentLookup: Map<number, AssignmentRecord>
+  lessonLookup: Map<number, LessonRecord>
+  topicLookup: Map<number, TopicRecord>
+  subjectLookup: Map<number, SubjectRecord>
 }) {
-  const attendance = selectedStudentLessons.length
-    ? (selectedStudentLessons.filter((lesson) => lesson.status === 'completed').length / selectedStudentLessons.length) * 100
+  const lessonSubjectName = (lesson: LessonRecord) => {
+    const topic = topicLookup.get(lesson.topic_id)
+    const subject = topic ? subjectLookup.get(topic.subject_id) : null
+    return subject?.name ?? ''
+  }
+  const submissionSubjectName = (submission: SubmissionRecord) => {
+    const assignment = assignmentLookup.get(submission.assignment_id)
+    const lesson = assignment ? lessonLookup.get(assignment.lesson_id) : null
+    return lesson ? lessonSubjectName(lesson) : ''
+  }
+  const filteredLessons = selectedSubject
+    ? selectedStudentLessons.filter((lesson) => lessonSubjectName(lesson) === selectedSubject)
+    : selectedStudentLessons
+  const filteredLessonIds = new Set(filteredLessons.map((lesson) => lesson.id))
+  const filteredPayments = selectedSubject
+    ? selectedStudentPayments.filter((payment) => filteredLessonIds.has(payment.lesson_id))
+    : selectedStudentPayments
+  const filteredSubmissions = selectedSubject
+    ? selectedStudentSubmissions.filter((submission) => submissionSubjectName(submission) === selectedSubject)
+    : selectedStudentSubmissions
+  const attendance = filteredLessons.length
+    ? (filteredLessons.filter((lesson) => lesson.status === 'completed').length / filteredLessons.length) * 100
     : 0
-  const averageScore = selectedStudentSubmissions.length
-    ? selectedStudentSubmissions.reduce((sum, submission) => sum + Number(submission.score ?? 0), 0) / selectedStudentSubmissions.length
+  const averageScorePercent = filteredSubmissions.length
+    ? filteredSubmissions.reduce((sum, submission) => {
+        const assignment = assignmentLookup.get(submission.assignment_id)
+        const maxScore = Number(assignment?.max_score ?? 0)
+        return maxScore ? sum + (Number(submission.score ?? 0) / maxScore) * 100 : sum
+      }, 0) / filteredSubmissions.length
     : 0
-  const studentDebts = unpaidLessons.filter((lesson) => selectedStudent && lesson.student_id === selectedStudent.id)
+  const studentDebts = unpaidLessons
+    .filter((lesson) => selectedStudent && lesson.student_id === selectedStudent.id)
+    .filter((lesson) => !selectedSubject || lessonSubjectName(lesson) === selectedSubject)
+  const contextHint = selectedSubject ? `${selectedStudent?.full_name ?? 'Ученик'} · ${selectedSubject}` : selectedStudent?.full_name
+  const emptyByContext = selectedSubject
+    ? `Нет результатов для ученика ${selectedStudent?.full_name ?? ''} по предмету ${selectedSubject}`
+    : 'Данных по выбранному ученику нет'
 
   return (
     <section className="reports-shell">
@@ -1805,6 +1855,13 @@ function StudentReportsView({
             {students.map((student) => <option key={student.id} value={String(student.id)}>{student.full_name}</option>)}
           </select>
         </label>
+        <label className="field field--compact">
+          <span>Предмет</span>
+          <select value={selectedSubject} onChange={(event) => onSubjectChange(event.target.value)}>
+            <option value="">Все предметы ученика</option>
+            {subjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
+          </select>
+        </label>
       </div>
 
       {!selectedStudent ? (
@@ -1812,15 +1869,18 @@ function StudentReportsView({
       ) : (
         <>
           <div className="analytics-kpis">
-            <KpiCard title="Средняя оценка" value={formatNumber(averageScore)} hint={`Оценок: ${selectedStudentSubmissions.length}`} />
-            <KpiCard title="Посещаемость" value={`${formatNumber(attendance)}%`} hint={`Занятий: ${selectedStudentLessons.length}`} />
-            <KpiCard title="Оплачено" value={formatMoney(selectedStudentPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0))} hint={`Платежей: ${selectedStudentPayments.length}`} />
+            <KpiCard title="Средний результат" value={`${formatNumber(averageScorePercent)}%`} hint={`По шкале от максимального балла, оценок: ${filteredSubmissions.length}`} />
+            <KpiCard title="Посещаемость" value={`${formatNumber(attendance)}%`} hint={`Занятий: ${filteredLessons.length}`} />
+            <KpiCard title="Оплачено" value={formatMoney(filteredPayments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0))} hint={`Платежей: ${filteredPayments.length}`} />
             <KpiCard title="Задолженность" value={formatMoney(studentDebts.reduce((sum, lesson) => sum + Number(payments.find((payment) => payment.lesson_id === lesson.id)?.amount ?? 0), 0))} hint={`Неоплаченных занятий: ${studentDebts.length}`} />
           </div>
 
           <div className="analytics-grid">
-            <SimpleListCard title="Оценки ученика" items={selectedStudentSubmissions.map((submission) => `${submission.assignment_title ?? 'Задание'} — ${formatNumber(submission.score ?? 0)}`)} emptyLabel="Оценок пока нет" />
-            <SimpleListCard title="Занятия ученика" items={selectedStudentLessons.map((lesson) => `${lesson.topic_title ?? 'Тема'} — ${formatDate(lesson.starts_at)}`)} emptyLabel="Занятий пока нет" />
+            <SimpleListCard title={`Оценки: ${contextHint}`} items={filteredSubmissions.map((submission) => {
+              const assignment = assignmentLookup.get(submission.assignment_id)
+              return `${submission.assignment_title ?? 'Задание'} — ${formatNumber(submission.score ?? 0)} из ${formatNumber(Number(assignment?.max_score ?? 0))}`
+            })} emptyLabel={emptyByContext} />
+            <SimpleListCard title={`Занятия: ${contextHint}`} items={filteredLessons.map((lesson) => `${lesson.topic_title ?? 'Тема'} — ${formatDate(lesson.starts_at)}`)} emptyLabel={emptyByContext} />
           </div>
         </>
       )}
@@ -1849,6 +1909,7 @@ function TutorReportsView({
     ? selectedTutorSubmissions.reduce((sum, submission) => sum + Number(submission.score ?? 0), 0) / selectedTutorSubmissions.length
     : 0
   const students = [...new Set(selectedTutorLessons.map((lesson) => lesson.student_name).filter(Boolean))] as string[]
+  const emptyForTutor = selectedTutor ? `Нет результатов для преподавателя ${selectedTutor.full_name}` : 'Выберите преподавателя'
   return (
     <section className="reports-shell">
       <div className="filters-bar">
@@ -1872,8 +1933,8 @@ function TutorReportsView({
           </div>
 
           <div className="analytics-grid">
-            <SimpleListCard title="Список учеников" items={students} emptyLabel="Ученики не назначены" />
-            <SimpleListCard title="Расписание" items={selectedTutorLessons.map((lesson) => `${lesson.student_name} — ${formatDate(lesson.starts_at)}`)} emptyLabel="Занятий пока нет" />
+            <SimpleListCard title={`Список учеников: ${selectedTutor.full_name}`} items={students} emptyLabel={emptyForTutor} />
+            <SimpleListCard title={`Расписание: ${selectedTutor.full_name}`} items={selectedTutorLessons.map((lesson) => `${lesson.student_name} — ${formatDate(lesson.starts_at)}`)} emptyLabel={emptyForTutor} />
           </div>
         </>
       )}
@@ -1927,6 +1988,18 @@ function PaymentsReportsView({
 }) {
   const mode: 'general' | 'student' | 'tutor' =
     selectedTutorReportId ? 'tutor' : selectedStudentReportId ? 'student' : 'general'
+  const selectedStudentName = studentOptions.find((option) => String(option.value) === selectedStudentReportId)?.label
+  const selectedTutorName = tutorOptions.find((option) => String(option.value) === selectedTutorReportId)?.label
+  const scopedRecordsCount = mode === 'student'
+    ? summary.selectedStudentPaidCount + summary.selectedStudentUnpaidCount
+    : mode === 'tutor'
+      ? summary.selectedTutorPaidCount + summary.selectedTutorUnpaidCount
+      : summary.paidLessonsCount + summary.unpaidLessonsCount
+  const emptyContext = mode === 'student'
+    ? `Нет результатов по оплатам для ученика ${selectedStudentName ?? ''} за выбранный период`
+    : mode === 'tutor'
+      ? `Нет результатов по оплатам для преподавателя ${selectedTutorName ?? ''} за выбранный период`
+      : 'Нет оплат и задолженностей за выбранный период'
 
   return (
     <section className="reports-shell">
@@ -1983,6 +2056,7 @@ function PaymentsReportsView({
         <KpiCard title="Ученики с долгами" value={String(studentsWithDebts.length)} hint={`Неоплаченных уроков: ${unpaidLessons.length}`} />
         {mode !== 'general' ? <KpiCard title="Доход за период" value={formatMoney(summary.periodPlatformIncome)} hint="За выбранный диапазон" /> : null}
       </div>
+      {!scopedRecordsCount ? <div className="empty-state">{emptyContext}</div> : null}
     </section>
   )
 }
@@ -2016,7 +2090,7 @@ function PaymentsDebtsView({
                 </tbody>
               </table>
             </div>
-          ) : <div className="empty-state">Задолженностей нет</div>}
+          ) : <div className="empty-state">Нет учеников с задолженностями</div>}
         </div>
         <div className="activity-block">
           <h2>Список неоплаченных занятий</h2>
@@ -2026,7 +2100,7 @@ function PaymentsDebtsView({
                 <li key={lesson.id}>{lesson.student_name} — {lesson.tutor_name}, {formatDate(lesson.starts_at)}</li>
               ))}
             </ul>
-          ) : <div className="empty-state">Все занятия оплачены</div>}
+          ) : <div className="empty-state">Нет неоплаченных занятий</div>}
         </div>
       </div>
     </section>
@@ -2060,7 +2134,7 @@ function PaymentsIncomeView({
             <tr><th>Преподаватель</th><th>Всего занятий</th><th>Оплачено</th><th>Доход преподавателя</th><th>Доход платформы</th></tr>
           </thead>
           <tbody>
-            {sortedRows.map((row) => (
+            {sortedRows.length ? sortedRows.map((row) => (
               <tr key={row.tutor_id}>
                 <td>{row.tutor_name}</td>
                 <td>{row.lessons_count}</td>
@@ -2068,7 +2142,11 @@ function PaymentsIncomeView({
                 <td>{formatMoney(row.income)}</td>
                 <td>{formatMoney(row.platform_fee)}</td>
               </tr>
-            ))}
+            )) : (
+              <tr>
+                <td colSpan={5}><div className="empty-state">Нет результатов по доходам преподавателей</div></td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -2085,7 +2163,8 @@ function SubjectsReportsView({
   selectedSubject: string
   onSubjectChange: (value: string) => void
 }) {
-  const current = rows.find((row) => row.subject_name === selectedSubject) ?? rows[0]
+  const current = selectedSubject ? rows.find((row) => row.subject_name === selectedSubject) : rows[0]
+  const emptyLabel = selectedSubject ? `Нет результатов по предмету ${selectedSubject}` : 'Недостаточно данных по предметам'
   return (
     <section className="reports-shell">
       <div className="filters-bar">
@@ -2103,13 +2182,12 @@ function SubjectsReportsView({
           <KpiCard title="Средняя стоимость занятия" value={current.average_price ? formatMoney(current.average_price) : 'Нет данных'} hint={current.subject_name} />
           <KpiCard title="Доход по предмету" value={formatMoney(current.income)} hint={`Самый популярный: ${rows[0]?.subject_name ?? '—'}`} />
         </div>
-      ) : <div className="empty-state">Недостаточно данных по предметам</div>}
+      ) : <div className="empty-state">{emptyLabel}</div>}
     </section>
   )
 }
 
 function LessonsReportsView({
-  lessons,
   lessonsInPeriod,
   periodStart,
   periodEnd,
@@ -2122,7 +2200,6 @@ function LessonsReportsView({
   onStudentChange,
   onTutorChange,
 }: {
-  lessons: LessonRecord[]
   lessonsInPeriod: LessonRecord[]
   periodStart: string
   periodEnd: string
@@ -2135,12 +2212,30 @@ function LessonsReportsView({
   onStudentChange: (value: string) => void
   onTutorChange: (value: string) => void
 }) {
-  const studentLessons = selectedStudentId ? lessons.filter((lesson) => String(lesson.student_id) === selectedStudentId) : []
-  const tutorLessons = selectedTutorId ? lessons.filter((lesson) => String(lesson.tutor_id) === selectedTutorId) : []
-  const canceled = lessons.filter((lesson) => lesson.status === 'canceled').length
-  const upcoming = lessons.filter((lesson) => new Date(lesson.starts_at) >= new Date() && lesson.status !== 'canceled').slice(0, 10)
-  const selectedMode: 'student' | 'tutor' | 'general' = selectedStudentId ? 'student' : selectedTutorId ? 'tutor' : 'general'
-  const visibleLessons = selectedMode === 'student' ? studentLessons : selectedMode === 'tutor' ? tutorLessons : lessonsInPeriod
+  const selectedStudentName = studentOptions.find((option) => String(option.value) === selectedStudentId)?.label
+  const selectedTutorName = tutorOptions.find((option) => String(option.value) === selectedTutorId)?.label
+  const visibleLessons = lessonsInPeriod.filter((lesson) => {
+    const studentMatches = !selectedStudentId || String(lesson.student_id) === selectedStudentId
+    const tutorMatches = !selectedTutorId || String(lesson.tutor_id) === selectedTutorId
+    return studentMatches && tutorMatches
+  })
+  const canceled = visibleLessons.filter((lesson) => lesson.status === 'canceled').length
+  const completed = visibleLessons.filter((lesson) => lesson.status === 'completed').length
+  const upcoming = visibleLessons.filter((lesson) => new Date(lesson.starts_at) >= new Date() && lesson.status !== 'canceled').slice(0, 10)
+  const reportContext = selectedStudentId && selectedTutorId
+    ? `${selectedStudentName} у ${selectedTutorName}`
+    : selectedStudentId
+      ? selectedStudentName
+      : selectedTutorId
+        ? selectedTutorName
+        : 'всем занятиям'
+  const emptyContext = selectedStudentId && selectedTutorId
+    ? `Нет занятий для ученика ${selectedStudentName ?? ''} у преподавателя ${selectedTutorName ?? ''} за выбранный период`
+    : selectedStudentId
+      ? `Нет занятий для ученика ${selectedStudentName ?? ''} за выбранный период`
+      : selectedTutorId
+        ? `Нет занятий у преподавателя ${selectedTutorName ?? ''} за выбранный период`
+        : 'Нет занятий за выбранный период'
 
   return (
     <section className="reports-shell">
@@ -2169,24 +2264,18 @@ function LessonsReportsView({
         </label>
       </div>
       <div className="analytics-kpis">
-        <KpiCard title="Занятия за период" value={String(lessonsInPeriod.length)} hint="По выбранному периоду отчёта" />
-        <KpiCard title="Занятия ученика" value={String(studentLessons.length)} hint={selectedStudentId ? 'Отчёт включён по выбранному ученику' : 'Выберите ученика слева'} />
-        <KpiCard title="Занятия преподавателя" value={String(tutorLessons.length)} hint={selectedTutorId ? 'Отчёт включён по выбранному преподавателю' : 'Выберите преподавателя слева'} />
-        <KpiCard title="Отменённые занятия" value={String(canceled)} hint={`Ближайших: ${upcoming.length}`} />
+        <KpiCard title="Занятия за период" value={String(visibleLessons.length)} hint={`По фильтру: ${reportContext ?? 'все'}`} />
+        <KpiCard title="Проведённые занятия" value={String(completed)} hint="Только по выбранному фильтру" />
+        <KpiCard title="Отменённые занятия" value={String(canceled)} hint="Только по выбранному фильтру" />
+        <KpiCard title="Ближайшие занятия" value={String(upcoming.length)} hint="Только по выбранному фильтру" />
       </div>
       <div className="analytics-grid">
         <SimpleListCard
-          title={
-            selectedMode === 'student'
-              ? 'Занятия выбранного ученика'
-              : selectedMode === 'tutor'
-                ? 'Занятия выбранного преподавателя'
-                : 'Занятия за выбранный период'
-          }
+          title={`Занятия: ${reportContext ?? 'все'}`}
           items={visibleLessons.slice(0, 12).map((lesson) => `${lesson.student_name} — ${lesson.tutor_name}, ${lesson.topic_title ?? 'Тема'}, ${formatDate(lesson.starts_at)}`)}
-          emptyLabel="Подходящих занятий нет"
+          emptyLabel={emptyContext}
         />
-        <SimpleListCard title="Ближайшие занятия" items={upcoming.map((lesson) => `${lesson.student_name} — ${lesson.tutor_name}, ${formatDate(lesson.starts_at)}`)} emptyLabel="Ближайших занятий нет" />
+        <SimpleListCard title="Ближайшие занятия" items={upcoming.map((lesson) => `${lesson.student_name} — ${lesson.tutor_name}, ${formatDate(lesson.starts_at)}`)} emptyLabel={emptyContext} />
       </div>
     </section>
   )
@@ -2219,35 +2308,41 @@ function GradesReportsView({
   selectedSubject: string
   onSubjectChange: (value: string) => void
 }) {
-  const gradedSubmissions = submissions.filter((item) => item.score !== null && item.score !== undefined)
-  const studentScores = selectedStudent ? gradedSubmissions.filter((item) => item.student_name === selectedStudent.full_name) : []
-  const studentAveragePercent = studentScores.length ? studentScores.reduce((sum, item) => {
-    const assignment = assignmentLookup.get(item.assignment_id)
-    const maxScore = Number(assignment?.max_score ?? 0)
-    if (!maxScore) return sum
-    return sum + (Number(item.score ?? 0) / maxScore) * 100
-  }, 0) / studentScores.length : 0
-  const subjectScores = selectedSubject ? gradedSubmissions.filter((item) => {
+  const getSubmissionSubjectName = (item: SubmissionRecord) => {
     const assignment = assignmentLookup.get(item.assignment_id)
     const lesson = assignment ? lessonLookup.get(assignment.lesson_id) : null
     const topic = lesson ? topicLookup.get(lesson.topic_id) : null
     const subject = topic ? subjectLookup.get(topic.subject_id) : null
-    return subject?.name === selectedSubject
-  }) : gradedSubmissions
-  const subjectAveragePercent = subjectScores.length ? subjectScores.reduce((sum, item) => {
+    return subject?.name ?? ''
+  }
+  const scorePercent = (item: SubmissionRecord) => {
     const assignment = assignmentLookup.get(item.assignment_id)
     const maxScore = Number(assignment?.max_score ?? 0)
-    if (!maxScore) return sum
-    return sum + (Number(item.score ?? 0) / maxScore) * 100
-  }, 0) / subjectScores.length : 0
+    return maxScore ? (Number(item.score ?? 0) / maxScore) * 100 : null
+  }
+  const averagePercent = (items: SubmissionRecord[]) => {
+    const percents = items.map(scorePercent).filter((value): value is number => value !== null)
+    return percents.length ? percents.reduce((sum, value) => sum + value, 0) / percents.length : 0
+  }
+  const gradedSubmissions = submissions.filter((item) => item.score !== null && item.score !== undefined)
+  const studentScores = selectedStudent ? gradedSubmissions.filter((item) => item.student_name === selectedStudent.full_name) : gradedSubmissions
+  const subjectScores = selectedSubject ? gradedSubmissions.filter((item) => getSubmissionSubjectName(item) === selectedSubject) : gradedSubmissions
+  const scopedScores = gradedSubmissions.filter((item) => {
+    const studentMatches = !selectedStudent || item.student_name === selectedStudent.full_name
+    const subjectMatches = !selectedSubject || getSubmissionSubjectName(item) === selectedSubject
+    return studentMatches && subjectMatches
+  })
+  const scopedAveragePercent = averagePercent(scopedScores)
+  const bestScopedScore = scopedScores
+    .map((item) => ({ item, percent: scorePercent(item) ?? 0 }))
+    .sort((left, right) => right.percent - left.percent)[0]
   const groupedByStudent = new Map<string, number[]>()
-  for (const item of gradedSubmissions) {
+  for (const item of subjectScores) {
     const key = item.student_name ?? 'Ученик'
-    const assignment = assignmentLookup.get(item.assignment_id)
-    const maxScore = Number(assignment?.max_score ?? 0)
-    if (!maxScore) continue
+    const percent = scorePercent(item)
+    if (percent === null) continue
     const list = groupedByStudent.get(key) ?? []
-    list.push((Number(item.score ?? 0) / maxScore) * 100)
+    list.push(percent)
     groupedByStudent.set(key, list)
   }
   const averages = [...groupedByStudent.entries()].map(([studentName, scores]) => ({
@@ -2267,17 +2362,27 @@ function GradesReportsView({
             return itemSubject?.name === subject
           })
           const average = scores.length
-            ? scores.reduce((sum, item) => {
-                const assignment = assignmentLookup.get(item.assignment_id)
-                const maxScore = Number(assignment?.max_score ?? 0)
-                if (!maxScore) return sum
-                return sum + (Number(item.score ?? 0) / maxScore) * 100
-              }, 0) / scores.length
+            ? averagePercent(scores)
             : 0
           return [subject, average] as const
         }),
       )].filter(([, average]) => average > 0)
     : []
+  const reportContext = selectedStudent && selectedSubject
+    ? `${selectedStudent.full_name} по предмету ${selectedSubject}`
+    : selectedStudent
+      ? selectedStudent.full_name
+      : selectedSubject
+        ? `предмет ${selectedSubject}`
+        : 'все оценки'
+  const emptyContext = selectedStudent && selectedSubject
+    ? `Нет результатов для ученика ${selectedStudent.full_name} по предмету ${selectedSubject}`
+    : selectedStudent
+      ? `Нет результатов для ученика ${selectedStudent.full_name}`
+      : selectedSubject
+        ? `Нет результатов по предмету ${selectedSubject}`
+        : 'Оценок пока нет'
+  const isPersonalSubjectReport = Boolean(selectedStudent && selectedSubject)
 
   return (
     <section className="reports-shell">
@@ -2298,23 +2403,26 @@ function GradesReportsView({
         </label>
       </div>
       <div className="analytics-kpis">
-        <KpiCard title="Средний результат ученика" value={`${formatNumber(studentAveragePercent)}%`} hint={selectedStudent ? 'Среднее в процентах от максимального балла по всем его работам' : 'Выберите ученика'} />
-        <KpiCard title="Средний результат по предмету" value={`${formatNumber(subjectAveragePercent)}%`} hint={selectedSubject ? `${selectedSubject}, в процентах от максимального балла` : 'Выберите предмет'} />
-        <KpiCard title="Ученики с низкой средней" value={String(lowPerformers.length)} hint="Количество учеников ниже 60%" />
-        <KpiCard title="Лучший результат" value={bestStudents[0] ? `${formatNumber(bestStudents[0].average)}%` : '—'} hint={bestStudents[0]?.studentName ?? 'Недостаточно данных'} />
+        <KpiCard title="Средний результат" value={`${formatNumber(scopedAveragePercent)}%`} hint={`По шкале от максимального балла: ${reportContext}`} />
+        <KpiCard title="Количество оценок" value={String(scopedScores.length)} hint="Только по выбранным фильтрам" />
+        <KpiCard title="Лучший результат" value={bestScopedScore ? `${formatNumber(bestScopedScore.percent)}%` : '—'} hint={bestScopedScore?.item.assignment_title ?? emptyContext} />
+        {!isPersonalSubjectReport ? <KpiCard title="Ученики с низкой средней" value={String(lowPerformers.length)} hint={selectedSubject ? `Ниже 60% по предмету ${selectedSubject}` : 'Ниже 60% по всем предметам'} /> : null}
       </div>
       <div className="analytics-grid">
-        <SimpleListCard title="Динамика оценок" items={studentScores.map((item) => {
+        <SimpleListCard title={`Динамика оценок: ${reportContext}`} items={scopedScores.map((item) => {
           const assignment = assignmentLookup.get(item.assignment_id)
           const maxScore = Number(assignment?.max_score ?? 0)
-          return `${item.assignment_title ?? 'Задание'} — ${formatNumber(item.score ?? 0)} из ${formatNumber(maxScore)} (${formatShortDate(item.checked_at ?? item.submitted_at)})`
-        })} emptyLabel="Оценок для динамики нет" />
-        <SimpleListCard title="Средние по предметам ученика" items={studentAverageBySubject.map(([subject, average]) => `${subject} — ${formatNumber(average)}% от максимума`)} emptyLabel="Нет оценок по предметам" />
+          const subjectName = getSubmissionSubjectName(item)
+          return `${subjectName || 'Предмет'} · ${item.assignment_title ?? 'Задание'} — ${formatNumber(item.score ?? 0)} из ${formatNumber(maxScore)} (${formatShortDate(item.checked_at ?? item.submitted_at)})`
+        })} emptyLabel={emptyContext} />
+        <SimpleListCard title="Средние по предметам ученика" items={studentAverageBySubject.map(([subject, average]) => `${subject} — ${formatNumber(average)}% от максимума`)} emptyLabel={selectedStudent ? `Нет результатов для ученика ${selectedStudent.full_name}` : 'Выберите ученика'} />
       </div>
-      <div className="analytics-grid">
-        <SimpleListCard title="Ученики с низкой средней" items={lowPerformers.map((item) => `${item.studentName} — ${formatNumber(item.average)}%`)} emptyLabel="Таких учеников нет" />
-        <SimpleListCard title="Лучшие ученики" items={bestStudents.map((item) => `${item.studentName} — ${formatNumber(item.average)}%`)} emptyLabel="Недостаточно данных" />
-      </div>
+      {!isPersonalSubjectReport ? (
+        <div className="analytics-grid">
+          <SimpleListCard title={selectedSubject ? `Ученики с низкой средней: ${selectedSubject}` : 'Ученики с низкой средней'} items={lowPerformers.map((item) => `${item.studentName} — ${formatNumber(item.average)}%`)} emptyLabel="Таких учеников нет" />
+          <SimpleListCard title={selectedSubject ? `Лучшие ученики: ${selectedSubject}` : 'Лучшие ученики'} items={bestStudents.map((item) => `${item.studentName} — ${formatNumber(item.average)}%`)} emptyLabel="Недостаточно данных" />
+        </div>
+      ) : null}
     </section>
   )
 }
