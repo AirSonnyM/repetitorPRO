@@ -14,3 +14,19 @@ backend/tutorpro.db
 .env
 deploy.env
 *.tar.gz
+
+# Local project artifacts and study materials
+access_setup_instructions.md
+create_tables.sql
+generate_drawio_models.py
+insert_test_data.sql
+queries.sql
+vba_macros.txt
+presentation/
+test-results/
+repetitorpro-*.zip
+*.pdf
+*.drawio
+*.docx
+*.png
+Описание_БД_для_курсовой.md

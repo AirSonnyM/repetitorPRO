@@ -12,11 +12,11 @@
   --bg-soft: #f7fbff;
   --bg-panel: rgba(255, 255, 255, 0.94);
   --bg-panel-strong: #ffffff;
-  --bg-sidebar: linear-gradient(180deg, #dff1ff 0%, #cfe9ff 100%);
-  --bg-sidebar-card: rgba(255, 255, 255, 0.56);
-  --bg-accent: linear-gradient(135deg, #74c7ff, #4ea8f5);
-  --bg-accent-soft: #e0f2ff;
-  --bg-accent-strong: #58afe8;
+  --bg-sidebar: linear-gradient(180deg, #cceaff 0%, #b9deff 100%);
+  --bg-sidebar-card: rgba(255, 255, 255, 0.64);
+  --bg-accent: linear-gradient(135deg, #67beff, #3ea3f2);
+  --bg-accent-soft: #cfeeff;
+  --bg-accent-strong: #439fe6;
   --border-soft: #cfe2f3;
   --border-accent: #a9d6f5;
   --text-main: #17324d;
@@ -123,9 +123,9 @@ button {
 
 .nav-item:hover,
 .nav-item--active {
-  background: rgba(255, 255, 255, 0.66);
-  color: #143451;
-  box-shadow: inset 0 0 0 1px rgba(169, 214, 245, 0.45);
+  background: rgba(255, 255, 255, 0.78);
+  color: #133652;
+  box-shadow: inset 0 0 0 1px rgba(105, 184, 238, 0.42);
 }
 
 .sidebar-footnote {
@@ -252,10 +252,10 @@ button {
 }
 
 .section-tab--active {
-  background: var(--bg-accent-soft);
-  border-color: var(--border-accent);
-  color: #1f567a;
-  box-shadow: inset 0 0 0 1px rgba(88, 175, 232, 0.15);
+  background: linear-gradient(135deg, #9fdbff, #72c6fb);
+  border-color: #7dc8f8;
+  color: #11486b;
+  box-shadow: 0 8px 18px rgba(88, 175, 232, 0.18);
 }
 
 .hero-panel {
